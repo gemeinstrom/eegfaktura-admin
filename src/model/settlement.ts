@@ -1,8 +1,10 @@
 import {EegMember} from "./eeg.model";
+import {labelOrValue} from "./displayLabels";
 
 type SettlementInterval = EegMember["settlementInterval"]
 
-// Shown in the EEG details. The interval is changed only in eegfaktura-web (platform#230).
+// Shown in the EEG details, offered in the registration form and read from the member list. The interval of an
+// existing community is changed only in eegfaktura-web (platform#230).
 const SETTLEMENT_LABELS: Record<SettlementInterval, string> = {
   MONTHLY: "Monatlich",
   QUARTER: "Vierteljährlich",
@@ -10,8 +12,11 @@ const SETTLEMENT_LABELS: Record<SettlementInterval, string> = {
   ANNUAL: "Jährlich",
 }
 
+export const SETTLEMENT_OPTIONS = Object.entries(SETTLEMENT_LABELS).map(([key, value]) => ({key, value}))
+
+// The interval for a label of the member list, case-insensitive; MONTHLY if unknown.
+export const settlementFromText = (text: string): SettlementInterval =>
+  (Object.keys(SETTLEMENT_LABELS) as SettlementInterval[]).find(k => SETTLEMENT_LABELS[k].toLowerCase() === text.toLowerCase()) ?? "MONTHLY"
+
 // Unknown or missing values are shown as they are.
-export const settlementLabel = (interval?: string) =>
-  interval && Object.prototype.hasOwnProperty.call(SETTLEMENT_LABELS, interval)
-    ? SETTLEMENT_LABELS[interval as SettlementInterval]
-    : interval
+export const settlementLabel = labelOrValue(SETTLEMENT_LABELS)

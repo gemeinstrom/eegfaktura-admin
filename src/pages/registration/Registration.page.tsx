@@ -1,14 +1,14 @@
 import React, {FC, useEffect} from "react";
-import {Alert, Box, Button, IconButton, Step, StepLabel, Stepper, Typography} from "@mui/material";
+import {Box, Button, IconButton, Step, StepLabel, Stepper, Typography} from "@mui/material";
 
 import {FormProvider, useForm} from "react-hook-form";
-import {AccountInfo, AccountResult, EegRegister} from "../../model/eeg.model";
+import {AccountResult, EegRegister} from "../../model/eeg.model";
 import CommonEegPropertiesComponent from "../../components/registration/CommonEegProperties.component";
 import UserEegPropertiesComponent from "../../components/registration/UserEegProperties.component";
 import PontonPropertiesComponent from "../../components/registration/PontonProperties.component";
 import {Api, APIError} from "../../services/eeg.service";
-import Snackbar, { SnackbarCloseReason } from '@mui/material/Snackbar';
-import {RegistrationContext} from "../../hooks/RegistrationContext";
+import {StatusSnackbar} from "../../components/common/StatusSnackbar";
+import {initialEeg, RegistrationContext} from "../../hooks/RegistrationContext";
 import {ArrowLeft, ArrowRight} from "@mui/icons-material";
 
 const STATUS_TEXT: Record<AccountResult["status"], string> = {
@@ -30,54 +30,31 @@ const EXCEL_CHECKED = ["grid.area", "grid.allocation"] as const
 const EegExists = 409
 
 export const registerErrorMessage = (e: APIError): {message: string, severity: "error" | "warning", sticky?: boolean} => {
+  // backend refused the community or could not be reached: since admin-backend#59 HTTP 502 {code: 502}, before
+  // HTTP 400 with code 501/502 in the body; 510 (Keycloak) only before #59
   switch (e.code) {
     case EegExists:
       return {message: e.message, severity: "error", sticky: true}
     case 501:
-      return {message: e.message, severity: "error"}
     case 502:
+      return {message: e.message, severity: "error"}
     case 510:
       return {message: e.message, severity: "warning"}
     default:
-      return {message: "Error beim Anlegen des Mitglieds", severity: "error"}
+      return {message: "Fehler beim Anlegen der EEG", severity: "error"}
   }
 }
 
 const RegistrationPage: FC = () => {
 
-  const newEeg: EegRegister = {
-    tenant: "", rcNumber: "", communityId: "", online: false, name: "", settlement: "", description: "",
-    user: {firstname: "", lastname: "", email: "", username: "", password: "", confirmPassword: ""},
-    businessInfo: {legal: "verein", settlementInterval: "MONTHLY"},
-    grid: {id: "", name: "", area: "LOCAL", allocation: "DYNAMIC"},
-    pontonInfo: {
-      host: "",
-      password: "",
-      username: "",
-      port: 0,
-      confirmPassword: "",
-      domain: "edanet.at",
-      pontonCommType: "NONE"
-    },
-    accountInfo: {iban: "", sepa: false, owner: ""} as AccountInfo,
-    contact: {
-      street: "",
-      city: "",
-      zip: "",
-      streetNumber: "",
-      phone: "",
-    },
-    accounts: [],
-  }
   const steps = ['Allgemein', 'Betreiber', 'Kommunikation'];
 
-  // const {handleSubmit, control, watch, formState: {errors}, reset} = useForm<EegRegister>({defaultValues: newEeg})
-  const formMethods = useForm<EegRegister>({defaultValues: newEeg, mode: "all"});
+  const formMethods = useForm<EegRegister>({defaultValues: initialEeg, mode: "all"});
 
   const [open, setOpen] = React.useState(false);
   const [activeStep, setActiveStep] = React.useState(0);
   const [message, setMessage] = React.useState<{message: string, severity: "success" | "error" | "warning" | "info" | undefined, sticky?: boolean}>({message: "", severity: "success"});
-  const {reset, eeg, rcNumber, isExcelLoaded, excelFile, next, hasNext, prev, hasPrev} = React.useContext(RegistrationContext);
+  const {reset, eeg, isExcelLoaded, excelFile, next, hasNext, prev, hasPrev} = React.useContext(RegistrationContext);
 
   // counts the resets: the check below must run after the render that follows a reset, which registers the fields anew
   const [resets, setResets] = React.useState(0);
@@ -106,11 +83,13 @@ const RegistrationPage: FC = () => {
 
   const handleReset = () => {
     setActiveStep(0);
+    // the empty form: the effect above resets only when the context hands over another EEG (261205-mm4); with the next
+    // row of an Excel list it overrides this
+    formMethods.reset(initialEeg)
     reset()
-    // formMethods.reset(eeg);
   };
 
-  const onSubmit = (data: EegRegister) => {
+  const onSubmit = async (data: EegRegister) => {
     // the selects are checked only on the first step; another Excel row chosen on a later step can still lack a value.
     // Not sent: admin-backend would reject it and the error path would move on to the next row (AD-CQ-2).
     if (data.grid.area === "" || data.grid.allocation === "") {
@@ -119,27 +98,26 @@ const RegistrationPage: FC = () => {
       setActiveStep(0)
       return
     }
-    // inside the chain, so that a failing trim ends in the .catch below
-    Promise.resolve().then(() => Api.eegService.registerEeg(trimEegRegisterData(data)))
-      .then(r => {
-        const results = r?.accounts ?? []
-        const failed = results.some(a => a.status === "failed")
-        setMessage({
-          message: ["EEG wurde angelegt.", accountSummary(results)].filter(Boolean).join(" "),
-          severity: failed ? "warning" : "success",
-          sticky: failed,
-        })
-        setOpen(true)
+    try {
+      const r = await Api.eegService.registerEeg(trimEegRegisterData(data))
+      const results = r?.accounts ?? []
+      const failed = results.some(a => a.status === "failed")
+      setMessage({
+        message: ["EEG wurde angelegt.", accountSummary(results)].filter(Boolean).join(" "),
+        severity: failed ? "warning" : "success",
+        sticky: failed,
+      })
+      setOpen(true)
+      handleReset()
+    } catch (err) {
+      const e = err as APIError
+      console.error("ERROR-Request: ", e, "Code: ", e.code)
+      setMessage(registerErrorMessage(e))
+      setOpen(true)
+      if (e.code !== EegExists) {
         handleReset()
-      })
-      .catch((e: APIError) => {
-        console.error("ERROR-Request: ", e, "Code: ", e.code)
-        setMessage(registerErrorMessage(e))
-        setOpen(true)
-        if (e.code !== EegExists) {
-          handleReset()
-        }
-      })
+      }
+    }
   };
 
   const trimEegRegisterData = (data: EegRegister): EegRegister => {
@@ -147,7 +125,6 @@ const RegistrationPage: FC = () => {
     data.communityId = data.communityId.trim();
     data.description = data.description.trim();
     data.rcNumber = data.rcNumber.trim();
-    data.settlement = data.settlement.trim();
     data.accountInfo.iban = data.accountInfo.iban.trim();
     data.accountInfo.owner = data.accountInfo.owner.trim();
     data.contact.city = data.contact.city.trim();
@@ -155,7 +132,6 @@ const RegistrationPage: FC = () => {
     data.contact.streetNumber = data.contact.streetNumber.trim();
     data.contact.zip = data.contact.zip.trim();
     data.contact.street = data.contact.street.trim();
-    data.pontonInfo.host = data.pontonInfo.host.trim();
     data.pontonInfo.domain = data.pontonInfo.domain.trim();
     data.grid.name = data.grid.name.trim();
     data.grid.id = data.grid.id.trim();
@@ -183,30 +159,10 @@ const RegistrationPage: FC = () => {
     }
   }
 
-  const handleClose = (
-    event?: React.SyntheticEvent | Event,
-    reason?: SnackbarCloseReason,
-  ) => {
-    if (reason === 'clickaway') {
-      return;
-    }
-
-    setOpen(false);
-  };
-
   return (
     <Box display="flex" flexDirection="column" height="100%" color={"primary.main"} bgcolor={"background.paper"} overflow={"auto"} padding={"24px"}>
       {/* a failed login stays until it is closed */}
-      <Snackbar autoHideDuration={message.sticky ? null : 10000} open={open} onClose={handleClose}>
-        <Alert
-          onClose={handleClose}
-          severity={message.severity}
-          variant="filled"
-          sx={{ width: '100%' }}
-        >
-          {message.message}
-        </Alert>
-      </Snackbar>
+      <StatusSnackbar open={open} onClose={() => setOpen(false)} severity={message.severity} sticky={message.sticky}>{message.message}</StatusSnackbar>
       <FormProvider {...formMethods} >
         <div style={{flex: "1 1 auto"}}>
           <Stepper activeStep={activeStep}>
@@ -216,9 +172,6 @@ const RegistrationPage: FC = () => {
               </Step>
             ))}
           </Stepper>
-          {/*{Object.values(formMethods.formState.errors).map((e, i) => (*/}
-          {/*  <div>{e.message}</div>*/}
-          {/*))}*/}
           {renderStep(activeStep)}
         </div>
         <div style={{flex: "0 1 40px", paddingBottom: "10px"}}>
@@ -229,26 +182,23 @@ const RegistrationPage: FC = () => {
               onClick={handleBack}
               sx={{mr: 1}}
             >
-              Back
+              Zurück
             </Button>
             {isExcelLoaded && (
               <Box sx={{display:'flex', flexDirection:'row', gap:'24px', paddingRight:'20px'}}>
-                {/*<IconButton onClick={() => removeExcel()}>*/}
-                {/*  <DeleteOutline/>*/}
-                {/*</IconButton>*/}
                 <Box sx={{flex: '0 0 auto'}}>
                   <Typography fontSize={"0.8em"}>
-                    Filename: {excelFile}
+                    Datei: {excelFile}
                   </Typography>
                   <Typography fontSize={"0.8em"}>
-                    RC-Number: {rcNumber()}
+                    RC-Nummer: {eeg.tenant}
                   </Typography>
                 </Box>
                 <Box sx={{flex: '0 0 auto'}}>
-                  <IconButton disabled={!hasPrev()} onClick={() => prev()}>
+                  <IconButton disabled={!hasPrev} onClick={() => prev()} aria-label="Vorherige EEG der Liste">
                     <ArrowLeft />
                   </IconButton>
-                  <IconButton disabled={!hasNext()} onClick={() => next()}>
+                  <IconButton disabled={!hasNext} onClick={() => next()} aria-label="Nächste EEG der Liste">
                     <ArrowRight />
                   </IconButton>
                 </Box>
@@ -257,10 +207,10 @@ const RegistrationPage: FC = () => {
             <Box sx={{flex: '0 0 auto'}}>
             {(activeStep === steps.length - 1) ?
               (<Button variant="contained" onClick={formMethods.handleSubmit(onSubmit)}>
-                Finish
+                Registrieren
               </Button>) :
               (<Button variant="outlined" onClick={formMethods.handleSubmit(handleNext)}>
-                Next
+                Weiter
               </Button>)
             }
             </Box>

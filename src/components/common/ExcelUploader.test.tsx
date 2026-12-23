@@ -3,10 +3,10 @@ import {readFileSync} from "fs";
 import {resolve} from "path";
 import {act, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {Provider} from "react-redux";
-import {combineReducers, configureStore} from "@reduxjs/toolkit";
-import eegStateSlice from "../../redux/features/eegStateSlice";
+import {makeStore} from "../../redux/store";
 import RegistrationProvider, {RegistrationContext} from "../../hooks/RegistrationContext";
 import ExcelUploader from "./ExcelUploader";
+import {fileWith} from "../../testUtils";
 
 // Uploads a file through the real path of the EEG registration: ExcelUploader -> SheetJS -> RegistrationProvider.
 // __fixtures__/member-list.xlsx is synthetic and written with openpyxl, not with the library under test:
@@ -26,9 +26,8 @@ const Probe = () => {
 }
 
 const mount = () => {
-  const store = configureStore({reducer: combineReducers({eegStateSlice})})
   const {container} = render(
-    <Provider store={store}>
+    <Provider store={makeStore()}>
       <RegistrationProvider>
         <Probe/>
       </RegistrationProvider>
@@ -38,9 +37,7 @@ const mount = () => {
 }
 
 const choose = (input: HTMLInputElement, name: string, content: ArrayBuffer) => {
-  const file = new File([content], name)
-  file.arrayBuffer = async () => content // jsdom's File has no arrayBuffer()
-  fireEvent.change(input, {target: {files: [file]}})
+  fireEvent.change(input, {target: {files: [fileWith(content, name)]}})
 }
 
 const upload = async (name: string, content: ArrayBuffer) => {
@@ -98,7 +95,7 @@ describe("member list without an EEG row", () => {
     const alert = vi.spyOn(window, "alert").mockImplementation(() => undefined)
     choose(mount(), "list.csv", new TextEncoder().encode("RC-Nummer;Nr.\r\nPflichtfeld;\r\nBeispiel;\r\n"))
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(1))
-    expect(alert).toHaveBeenCalledWith(expect.stringContaining("No EEG found"))
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining("Keine EEG gefunden"))
     expect(screen.queryByText("loaded")).not.toBeInTheDocument()
     alert.mockRestore()
   })

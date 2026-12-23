@@ -6,13 +6,203 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and
 versioning follows the deployment release tags. Detailed diffs stay in the `git log`;
 this changelog highlights the changes relevant for overview and operations.
 
+Changes that are merged but not released yet are in `changelog.d/` (one file per pull request, see its
+README); the release moves them here.
+
 ## [Unreleased]
 
+## [1.9.1] – 2026-12-13
+
+### Fixed
+- **Supply-gap dialog shows the backend's own reason** (platform#310/#311, review finding 12): the error of a refused
+  `/admin/master/update` carries the `message` the backend sent (needs admin-backend with #66; the text is kept in
+  `APIError.detail`, the error text stays "<status> <text>"). The dialog shows it instead of one fixed text for every 400
+  (e.g. overlap, gap reaching into an active period). Without a message (older admin-backend) the status decides: 404
+  "Lücke nicht gefunden – bitte neu laden", 400 "Ungültige Eingabe – bitte Zeitraum prüfen", 501 "Diese Änderung kennt das
+  Backend nicht – bitte Backend aktualisieren" (the former text "Das Backend unterstützt das Ändern von Lücken noch nicht."
+  was misleading). The message is used for 400 and 404 only, cut to 200 characters; other statuses use the fallbacks.
+  Other edit dialogs show the same texts as before. Deploy order: backend#199, admin-backend#66, admin#107.
+
+## [1.9.0] – 2026-12-13
+
+### Added
+- **Support can change or delete a stored supply gap of a metering point** (platform#311, needs admin-backend and backend
+  #311, backend#196): the metering point table of a member has a column "Lücken" ("TT.MM.JJJJ – TT.MM.JJJJ", separated by
+  ", "); a click opens the dialog "Versorgungslücken – <Zählpunkt>" with von/bis per gap, "Speichern" and "Löschen"
+  (after a confirmation). It sends `SUPPLYGAP` via `/admin/master/update`; a refused change (400, 404, 501) is shown as a
+  readable message. No new gap can be added. Roll out after admin-backend and backend.
+
 ### Changed
+- **CI: the security scan restores the sbt cache** (shared `security-scan.yml`, synced from eegfaktura-testbench). Its
+  "Build dependencies" job started sbt without a cache and fetched sbt and the build's plugins from Maven Central on every
+  run (HTTP 429 in eda-xp on 2026-12-06); it now restores the repository's sbt cache, read only. The m2 cache key also
+  follows `project/build.properties` and `project/*.scala` (W-261028-mm7). Without `build.sbt` nothing changes.
+- **CI: the security scan also runs for a commit that changes only the CHANGELOG** (shared `security-scan.yml`).
+  Such a commit skipped the whole scan, the secret scan included, and the next push's range starts after it; release
+  commits still build no image (`rolling-release.yml`). The scan results kept for the CI report now carry the line numbers
+  of misconfigurations (W-261207-mm2) and no scan metadata; the secrets summary names the range step's outcome.
+
+## [1.8.0] – 2026-12-06
+
+### Security
+- **React Router 7** (`react-router` 7.18.7, published 2026-11-24, MIT) instead of `react-router-dom` 6.30.6, which
+  gets no further fixes. Closes GHSA-x8j4-g9rr-8j87 (ReDoS in route matching; only the tab that opens a
+  crafted address can hang, no server is affected) and GHSA-7m2v-44vx-v55w (open redirect via `redirect()`, not used by admin). Imports
+  now come from `react-router`; admin uses no data router, so the routes and links behave as before. New transitive
+  packages: `cookie` 1.1.1, `set-cookie-parser` 2.7.3 (MIT); `@remix-run/router` and `react-router-dom` are gone.
+
+### Fixed
+- **A cancelled edit of a metering point no longer stays in the grid cell** (CQ 261205-mm3-1): the dialog for the
+  process state and the dates starts from the current values at every opening; before, the cell kept the cancelled
+  input for the next opening. If the grid operators cannot be loaded, the registration pages that use them say so
+  (CQ 261205-mm3-15) instead of an empty selection without a reason.
+- **The registration form is empty again after a registration** (admin 261205-mm4): after a successful registration, and after
+  any error except „EEG exists“, the form of a community that was typed by hand kept all values including the passwords.
+- **An answer without a body no longer breaks the lists** (admin 261205-mm5): a success status other than 200 (e.g. 204 for
+  the grid operators) gave `undefined`, and the Excel import of the registration then failed; the lists are empty then.
+
+### Changed
+- **Code quality, full review of December** (CQ 261205-mm3-1, -2, -4 to -7, -10 to -14, -16 to -22): no behaviour
+  change beyond what is named here. The OIDC provider keeps only what it uses (the unused second configuration, empty
+  handlers and `isEnterprise` are gone; the sign-in works as before). One `DayPickerField` and one dialog with one form
+  per edit of a metering point (instead of one form per grid cell and JSX kept in the store); the dates of a meter
+  are typed as epoch ms, as the admin-backend sends them, and are sent as before. The menu is marked from the router
+  (`NavLink`, `useMatch`); the Redux slice for the open page and `PageWrapper` are gone. `RegistrationContext` holds the
+  Excel list once (no derived state, no unused functions), the registration defaults, the settlement interval texts, the
+  status snackbar and the tenant-from-RC-number effect exist once; `IbanInput` builds on `FormInput`, the search field is
+  one component (the spacing of the member search bar follows the community search, it still fills the bar). The registration request no longer
+  carries fields the admin-backend does not read (`settlement`, `pontonInfo.host`, `pontonInfo.port`,
+  `pontonInfo.confirmPassword`). `EegService.getParticipants` encodes the tenant in the URL (no difference for valid
+  tenants). CRA leftovers outside `src` (manifest, `index.html`, README facts, unused `@maskito/kit`) cleaned up;
+  tests stub services and build stores one way.
+
+- **Code quality, December review** (CQ 261205-mm1-1, -4, -6 to -15): bulk change and „Abgleich von RC000000“ share
+  one error description (each with its own words, unchanged) and one CSV writer; `num`/`todayIso` in
+  `src/pages/ops/format.ts`; the DataGrid takes its German texts only from the theme (`src/theme.ts`); unused service
+  helpers, a duplicated label table and state copy removed. The selects of the registration form are now linked to
+  their labels (screen readers name them). Tests: shared helpers in `src/testUtils.ts`, zustand stores reset in
+  `setupTests.ts`, queries by role instead of MUI classes; every error text of both pages pinned word for word. No
+  text or behaviour visible to users changes otherwise.
+- **Registration and Ponton read admin-backend's real HTTP status** (eegfaktura-admin-backend#59, CQ admin-backend
+  261205-mm2-3/-6): registration succeeds with 200 or 201 and shows the per-login summary also for a login that
+  failed (formerly code 510); a refused registration (new HTTP 502, old 400 with code 501/502) shows the
+  admin-backend's message as an error (the old 400/502 was a warning); Ponton shows the same message for an outcome
+  in an HTTP 200 body (old) or as HTTP 400/502 (new). Works with the admin-backend before and after #59. Deploy order:
+  this admin first, then admin-backend#59 (an older admin loses the login summary and the Ponton messages with #59).
+
+## [1.7.0] – 2026-12-01
+
+### Added
+- **Page „Abgleich von RC000000“** (bank data of the communities; konzept-bankdaten-plattform-gemeinschaft.md), next to „Massenänderung“, for the
+  platform community VFEEG (RC000000) only, without a choice: „Vorschau“ shows the counts and one row per member with
+  the meter name, the IBAN bisher → neu (shortened) and the result („wird übernommen“, „schon gleich“ folded, „bleibt –
+  Gemeinschaft hat kein Konto“, „nicht zuordenbar“ with the reason), and warns where a member pays by direct debit
+  and its IBAN changes; a community whose IBAN fails the check shows „hat kein gültiges Konto“. „Liste (CSV)“
+  downloads the rows „kein Konto“ and „nicht zuordenbar“ without IBANs; „N übernehmen“ applies the rows „wird
+  übernommen“ after „Vorschau … geprüft“ and reports rows changed since the preview. Needs eegfaktura-backend
+  with `/bulkchange/bankdata/*` (contract fixtures `src/services/__fixtures__/bulkchange/bankdata.*.json`); roll out
+  the backend first.
+
+## [1.6.0] – 2026-11-29
+
+### Added
+- **Legal form „Keine“** (platform#287): the registration offers „Keine“ (`keine`) besides Verein, Genossenschaft and
+  Gesellschaft, for communities without a legal entity (GEA, P2P, EVA). Needs eegfaktura-admin-backend and
+  eegfaktura-backend with `keine`; before that, registering with „Keine“ fails.
+
+### Changed
+- **Registration: legal form from the type** (platform#287): type GEA, P2P or EVA presets „Keine“ instead of „Verein“, all
+  other types „Verein“ – for a row of the member list and when the type is chosen or corrected in the form, until the
+  legal form is chosen by hand. Release after eegfaktura-backend and eegfaktura-admin-backend with `keine`: before,
+  every GEA/P2P/EVA row of an import fails to register.
+
+## [1.5.0] – 2026-11-24
+
+### Added
+- **Bulk change: value from file** (konzept-massenaenderungen.md, Teil 2). New action „Wert aus Datei“ for the
+  mandate reference and the mandate date: the support downloads the template `public/vorlage-massenaenderung.xlsx`
+  (columns Mitgliedsnummer, Name, Mandatsreferenz, Mandatsdatum; numbers and references as text, the date as date),
+  fills it in and loads it (XLSX, XLS or CSV; the columns are found by their headers, a missing one is named). A
+  summary counts rows, rows without value or number and duplicate numbers; a cell over 100 characters is refused with
+  its row number. The file is read in the browser only; backend gets number and value of the rule's field. Date cells
+  (also of 1904 workbooks) and `T.M.JJJJ` become `JJJJ-MM-TT`, a formatted number is taken as Excel shows it
+  (`0007`), an error cell (`#N/A`) is empty. The preview shows „unverändert: nicht in der Datei“, the errors F7/F8,
+  the new hint H10 (blank in the reference) and the numbers of the file without a member of the community (also in
+  the CSV of „alle“). At most 5,000 rows with a value.
+
+### Changed
+- The Excel upload of the registration and the bulk change template read files through one helper
+  (`src/components/common/readWorkbook.ts`: UTF-8 CSV, cells of text formats as written); no change for the upload.
+- The rule form updates the form from its current state (a file read ends after an await and must not bring back an
+  older form).
+
+### Contract
+- Sends the action `FROM_FILE` with `values`; reads `counts.unchangedNotInFile`, `notFound` (both may be missing),
+  the class `UNCHANGED_NOT_IN_FILE`, F7/F8 and H10; F1 now allows blanks inside a reference. Needs the backend with this action (eegfaktura-backend, branch
+  `feat/bulk-change-from-file`); an older one answers 400. Fixture copies `*.file.*.json`, source commit in their README.
+
+## [1.4.0] – 2026-11-24
+
+### Added
+- **Page „Massenänderung“ for the VFEEG support** (konzept-massenaenderungen.md): one rule on one community —
+  direct debit type, mandate reference (copy from the member number, optionally with fixed text before/after, or
+  clear), mandate date, member tariff, metering point tariff (per direction; tariffs chosen from the community's
+  active tariffs — members type EEG with the joining fee, metering points VZP/EZP by direction); condition all / only where empty / only
+  where equal. Mandatory preview with counts, run hints L1–L3, filters and old → new per hit with errors F1–F6 and
+  hints H1–H9 (German texts in admin, backend sends codes); CSV download on click of the rows of the current filter, named in
+  the file name (UTF-8 with BOM, `;`, formula cells neutralised, no IBAN); apply only after „Vorschau geprüft“;
+  result with written and skipped hits. No undo: a wrong run is corrected with a new one.
+
+### Contract
+- **admin calls eegfaktura-backend directly from the browser** under `/api/bulkchange/…` (`GET communities`,
+  `GET tariffs`, `POST preview`, `POST apply`; realm role `superuser`, community in the header `tenant`). New build variable
+  `REACT_APP_API_SERVER_URL` (`/api`), dev proxy `/api` → backend port 9080. Needs backend with the bulk change
+  (eegfaktura-backend#165) and the ingress rule `/api/bulkchange` on the admin host (gitops, platform,
+  docker-compose); deploy order backend → ingress → admin. Fixtures copied from backend
+  `api/testdata/bulkchange` (commit 27774b0) in `src/services/__fixtures__/bulkchange/`.
+
+### Changed
+- Dependabot (Docker base images): no more major updates (legacy system, replaced by v3 in the medium term; majors
+  only for security reasons, decision 23.10.2026), patch and minor updates come in one weekly grouped PR, new versions
+  only after a 7-day cooldown. Security updates for the language ecosystems are unaffected.
 - **CI: no image build for a commit that only changes `CHANGELOG.md`** (platform#239): pushes and pull requests whose
   only change is the CHANGELOG, such as the release PR, skip the image build and the checks (PR checks, security
   scan, Snyk Code; the weekly schedules still run). Tag pushes still build. A release promotes
   the image of the last commit before the release PR; it has the same content.
+- **The admin tool speaks German** (design review B1, B3, B4): the edit dialogs ("Speichern" / "Abbrechen", titles
+  such as "Mitglied bearbeiten", "Prozessstatus ändern"), the menu ("Registrierung", "EEG registrieren", "Ponton
+  Verbindung", "Gemeinschaften" for the former "Portal Manager"; "EEG Accounts" stays, the 409 message of
+  admin-backend names it), grid headers and labels of the portal, the buttons of the registration ("Zurück",
+  "Weiter", "Registrieren"; Ponton: "Speichern"), the Excel upload and its alerts, the start error. MUI and the
+  DataGrid and the date pickers use the German locale (pagination, filter, column menu, picker texts). The grids show
+  the process state as "Aktiv" / "Inaktiv" and the member type as "Privat" / "Unternehmen" (display only). Routes,
+  field keys and API values are unchanged.
+- **Menu** (B9, B10): the group "Betrieb" above "Energiedaten löschen" (a route sets it with
+  `sidebarProps.subheader`; entries added after it fall under it), submenu entries indented, the open page marked
+  with `aria-current="page"`, a working hover colour, brand "eegFaktura Admin". The start address `/` opens the
+  portal.
+- **Look** (B2, B11, B12, B13): white text on the primary colour (before grey, too little contrast; changes all
+  contained buttons and bars), the page headings of "EEG Accounts", "Ponton Verbindung", "Energiedaten löschen" and
+  of the first registration step (CommonEegProperties) as h1 with the theme's typography (Accounts and Ponton also
+  with the theme's padding; the later registration steps keep their h2), neutral placeholders in the registration
+  ("Kurzname der EEG"), a wider list of communities in the portal (fits at 1366px).
+
+### Fixed
+- **Empty date cells of a meter showed today** (admin 261124-mm1, B5): the columns "Aktiv" and "Inaktiv" in the
+  portal formatted a missing date as the current day. An empty value is an empty cell now; dates show as DD.MM.YYYY
+  (before DD/MM/YYYY).
+- **Portal: loading, empty and error states** (B7): a progress indicator while the communities load, "Keine
+  Gemeinschaften", an error message when loading fails (before an empty page and an uncaught rejection; a list
+  loaded before stays with the note that it is not up to date), "Keine Mitglieder" for an EEG without members and
+  "Keine Treffer für „…“" for a search without hits.
+- **Keyboard and screen reader** (B6): the community cards are buttons (Tab, Enter), the edit buttons of the grid
+  cells are named after their column (before all "directions"), the radio groups have real labels, the search
+  fields are named, the arrows of the Excel list are named.
+- **Long pages** (B8): the main area scrolls and keeps its background.
+- **Portal: members of the community chosen before** (admin 261124-mm2): when loading the members of another
+  community failed, the members of the one chosen before stayed under the new name. The list is cleared on every
+  change, a failed load shows "Mitglieder konnten nicht geladen werden." with a button "Neu laden", and a late answer
+  for a community that is no longer chosen is dropped.
 
 ## [1.3.0] – 2026-11-06
 

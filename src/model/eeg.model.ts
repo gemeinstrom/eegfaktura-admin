@@ -3,7 +3,6 @@ export interface Eeg {
   tenant: string,
   name: string;
   rcNumber: string;
-  settlement: string;
   description: string;
   communityId: string;
   contact: Contact;
@@ -13,7 +12,7 @@ export interface Eeg {
 
 export interface EegBusiness {
   businessInfo: {
-    legal: 'verein' | 'genossenschaft' | 'gesellschaft';
+    legal: 'verein' | 'genossenschaft' | 'gesellschaft' | 'keine';
     settlementInterval: 'MONTHLY' | "ANNUAL" | "BIANNUAL" | "QUARTER";
   }
 }
@@ -42,11 +41,8 @@ export interface EegGrid {
 
 export interface EegPonton {
   pontonInfo: {
-    host: string
-    port: number
     username: string
     password: string
-    confirmPassword: string
     domain: string
     pontonCommType: 'NONE' | 'KEP' | 'MAIL'
   }
@@ -165,13 +161,22 @@ export interface Metering {
   modifiedBy: string,
   processState: MeteringProcessStateType,
   participantState: ParticipantState,
-  activeSince: Date,
-  inactiveSince: Date,
+  // epoch ms, the admin-backend sends no date for a meter without one
+  activeSince?: number,
+  inactiveSince?: number,
   partFact: number,
   activationCode?: string
   activationMode: 'ONLINE' | 'OFFLINE'
   enabled: boolean
   tenant?: string
+  // stored supply gaps (platform#310), ascending; the admin-backend sends [] without
+  gaps?: Gap[]
+}
+
+// A day range of a metering point without supply, days as YYYY-MM-DD
+export interface Gap {
+  from: string
+  to: string
 }
 
 export interface GridOperator {

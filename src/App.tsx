@@ -1,41 +1,16 @@
 import React from 'react';
 import MainLayout from "./components/layout/MainLayout";
 import { routes } from "./routes";
-import {BrowserRouter, Route, Routes} from "react-router-dom";
+import {BrowserRouter, Navigate, Route, Routes} from "react-router";
 import {hasAuthParams, useAuth} from "react-oidc-context";
-import {createTheme, ThemeOptions, ThemeProvider} from "@mui/material";
+import {ThemeProvider} from "@mui/material";
+import {theme} from "./theme";
 import {LocalizationProvider} from "@mui/x-date-pickers";
+import {deDE as datePickersDeDE} from "@mui/x-date-pickers/locales";
 import {AdapterMoment} from "@mui/x-date-pickers/AdapterMoment";
 import AccessDenied from "./components/layout/AccessDenied";
 import {hasSuperuserRole} from "./services/superuser";
 import "moment/locale/de";
-
-export const IDENTITY_CONFIG = {
-  response_type: "id_token token",
-  automaticSilentRenew: false,
-  loadUserInfo: false,
-};
-
-export const METADATA_OIDC = {
-};
-
-export const themeOptions: ThemeOptions = {
-  palette: {
-    primary: {
-      main: '#2B6860',
-      light: '#88dcb6',
-      contrastText: '#b9bab9',
-    },
-    secondary: {
-      main: '#dc631e',
-    },
-    background: {
-      default: '#EAE7D9',
-      paper: '#f9f7ec',
-    },
-  },
-};
-const theme = createTheme(themeOptions)
 
 function App() {
   const auth = useAuth()
@@ -67,11 +42,13 @@ function App() {
 
   return (
     <ThemeProvider theme={theme}>
-    <LocalizationProvider dateAdapter={AdapterMoment} adapterLocale="de">
+    <LocalizationProvider dateAdapter={AdapterMoment} adapterLocale="de"
+                          localeText={datePickersDeDE.components.MuiLocalizationProvider.defaultProps.localeText}>
     <div>
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<MainLayout />}>
+            <Route index element={<Navigate to="/portal" replace />} />
             {routes}
           </Route>
         </Routes>

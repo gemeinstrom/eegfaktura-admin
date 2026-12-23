@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
+import './components/component.scss';
 import App from './App';
 
 import {store} from './redux/store';
@@ -13,6 +14,7 @@ import {AppConfig, globalConfigUrl} from "./config";
 import {UserManager, UserManagerSettings} from "oidc-client-ts";
 import {AuthService} from "./services/auth.service";
 import {PortalService} from "./services/portal.service";
+import {BulkChangeService} from "./services/bulkchange.service";
 
 const initApiServices = (config: AppConfig): UserManager => {
 
@@ -29,6 +31,7 @@ const initApiServices = (config: AppConfig): UserManager => {
 
   Api.eegService = new EegService(authService)
   Api.portalService = new PortalService(authService)
+  Api.bulkChangeService = new BulkChangeService(authService)
 
   return authService as UserManager
 }
@@ -57,7 +60,6 @@ fetch(globalConfigUrl)
             <CssBaseline/>
             <App/>
           </OidcProvider>
-          {/*</AuthProvider>*/}
         </Provider>
       </React.StrictMode>
     );
@@ -66,7 +68,7 @@ fetch(globalConfigUrl)
     console.log(e)
     root.render(
       <React.StrictMode>
-        <p>Ops... Something went wrong. Try again!</p>
+        <p>Das Verwaltungsportal konnte nicht geladen werden. Bitte die Seite neu laden.</p>
       </React.StrictMode>
     )
   })
