@@ -1,153 +1,88 @@
-import {FC} from "react";
+import {FC, useState} from "react";
 import {Metering} from "../../model/eeg.model";
-import {
-  Box,
-  FormControl, FormControlLabel,
-  IconButton,
-  Radio,
-  RadioGroup
-} from "@mui/material";
-import { ModeEditRounded } from '@mui/icons-material';
+import {Box} from "@mui/material";
 
 import {DataGrid, GridColDef, GridRenderCellParams, useGridApiRef} from "@mui/x-data-grid";
-import {DatePicker} from "@mui/x-date-pickers";
-import moment from 'moment'
-import {Controller, useForm} from "react-hook-form";
 import {Api} from "../../services/eeg.service";
 import {AdminUpdateData} from "../../model/admin.model";
-import {CellEditDialog, editDialog} from "./CellEdit.dialog";
-import {GridRowModel} from "@mui/x-data-grid/models/gridRows";
 import {useParticipantContext} from "./context/participant.context";
-import {DateCellEditor, dayToEpochMs, rejectInvalidDate} from "./editor/DateCell.editor";
+import {CellEditElement} from "./editor/CellEdit.element";
+import {dayToEpochMs, formatDay} from "./editor/day";
+import {MeterEdit, MeterEditDialog, openMeterDialog} from "./editor/Meter.editor";
+import {GapDialog, formatGaps} from "./editor/Gap.editor";
+import {processStateLabel} from "../../model/displayLabels";
 
-const CellEditInputElement1:FC<{params: GridRenderCellParams<Metering, string>, onStartEdit: (row: GridRowModel<Metering>) => void}> = ({params, onStartEdit}) => {
-  return (
-    <>
-      <Box sx={{ display: 'flex', alignItems: 'center', width: '100%' }}>
-        <div style={{ width: "100%"}}>{params.value}</div>
-        <IconButton color="primary" sx={{ fontSize: "6px" }} aria-label="directions" onClick={() => onStartEdit(params.row)}>
-          <ModeEditRounded sx={{fontSize: "18px"}}/>
-        </IconButton>
-      </Box>
-    </>
-  );
+const UPDATE_CLASS: Record<MeterEdit, string> = {
+  processState: "PROCESSSTATUS",
+  activeSince: "ACTIVESINCE",
+  inactiveSince: "INACTIVESINCE",
 }
 
-const ProcessStateEditor: FC<{params: GridRenderCellParams<Metering, string>, updateMeter: (meter: Metering) => void}> = ({params, updateMeter}) => {
-
-  const onUpdate = (meter: Metering) => {
-
-    let processData = {
-      tenant: params.row.tenant!,
-      participantId: params.row.participantId,
-      meteringPoint: params.row.meteringPoint,
-      value: {processState: meter.processState}} as AdminUpdateData;
-
-    if (meter.processState === 'ACTIVE') {
-      processData.value["activeSince"] = dayToEpochMs(meter.activeSince)
-    }
-
-    if (meter.processState === 'INACTIVE') {
-      processData.value["inactiveSince"] = dayToEpochMs(meter.inactiveSince)
-    }
-
-    // returned so the dialog waits for it; a failure keeps the entered value and shows the error there
-    return Api.portalService.changeProcessState("PROCESSSTATUS", processData)
-      .then(row => {
-        updateMeter(row)
-      });
+// The change of one metering point: its row as it was and the form data of the dialog
+export const meterUpdate = (row: Metering, edit: MeterEdit, meter: Metering) => {
+  const value: Record<string, any> = edit === "processState" ? {processState: meter.processState} : {}
+  if (edit === "activeSince" || (edit === "processState" && meter.processState === 'ACTIVE')) {
+    value.activeSince = dayToEpochMs(meter.activeSince, row.activeSince)
   }
-  const { handleSubmit, control } = useForm<Metering>({
-    defaultValues: {
-      ...params.row
-    },
-  });
+  if (edit === "inactiveSince" || (edit === "processState" && meter.processState === 'INACTIVE')) {
+    value.inactiveSince = dayToEpochMs(meter.inactiveSince, row.inactiveSince)
+  }
+  return {tenant: row.tenant!, participantId: row.participantId, meteringPoint: row.meteringPoint, value} as AdminUpdateData
+}
 
-  return (
-    // <CellEditInputElement1 params={params} onUpdate={onUpdate} reset={reset} formState={formState}>
-    <CellEditInputElement1 params={params} onStartEdit={(row) => {
-      editDialog (
-      <div>
-        <FormControl>
-          <Controller
-            rules={{ required: true }}
-            control={control}
-            name="processState"
-            render={({ field }) => (
-          <RadioGroup
-            aria-labelledby="demo-radio-buttons-group-label"
-            {...field}
-          >
-            <FormControlLabel value="ACTIVE" control={<Radio />} label="ACTIVE" />
-            {field.value === 'ACTIVE' && <Controller
-              rules={{ required: true }}
-              control={control}
-              name="activeSince"
-              render={({ field }) => (<DatePicker
-                label="Active seit ..."
-                format="DD.MM.YYYY"
-                value={field.value ? moment(field.value) : null}
-                onChange={(newValue) => field.onChange((newValue?.isValid() ? newValue.toDate() : null) as unknown as Date)}
-                slotProps={{textField: {id: "date", size: "small", required: true, sx: {width: 220}}}}
-                />)}
-            />}
-            <FormControlLabel value="INACTIVE" control={<Radio />} label="Zählpunkt INACTIVE" />
-            {field.value === 'INACTIVE' && <Controller
-                rules={{ required: true }}
-                control={control}
-                name="inactiveSince"
-                render={({ field }) => (<DatePicker
-                  label="Inactive seit ..."
-                  format="DD.MM.YYYY"
-                  value={field.value ? moment(field.value) : null}
-                  onChange={(newValue) => field.onChange((newValue?.isValid() ? newValue.toDate() : null) as unknown as Date)}
-                  slotProps={{textField: {id: "date", size: "small", required: true, sx: {width: 220}}}}
-                />)}
-            />}
-            <FormControlLabel value="INIT" control={<Radio />} label="Registrierung noch nicht gestartet" />
-            <FormControlLabel value="PENDING" control={<Radio />} label="Warte auf Zustimmung" />
-            <FormControlLabel value="APPROVED" control={<Radio />} label={"Warte auf Abschluss"} />
-          </RadioGroup>)} />
+// A cell with its edit button; the dialog changes the row and sends the change
+const MeterEditCell: FC<{params: GridRenderCellParams<Metering, any>, edit: MeterEdit}> = ({params, edit}) => {
+  const {updateMeter} = useParticipantContext()
 
-        </FormControl>
-      </div>, "Update Prozess Status", handleSubmit(onUpdate, rejectInvalidDate))
-    }} />
-  )
+  // returned so the dialog waits for it; a failure keeps the entered value and shows the error there
+  const onUpdate = (meter: Metering) =>
+    Api.portalService.changeProcessState(UPDATE_CLASS[edit], meterUpdate(params.row, edit, meter))
+      .then(row => updateMeter(row))
+
+  return <CellEditElement params={params} onStartEdit={() => openMeterDialog(params.row, edit, onUpdate)}/>
 }
 
 const EegParticipantMeterComponent: FC = () => {
 
   const apiRef = useGridApiRef()
 
-  const {selectedMeters, updateMeter, selectedParticipant} = useParticipantContext()
+  const {selectedMeters, selectedParticipant, updateMeter} = useParticipantContext()
+  const [gapMeter, setGapMeter] = useState<string>()
 
-  const onUpdateMeter = (meter: Metering) => {
-    updateMeter(meter)
-  }
+  // the dialog changes or deletes one gap; the answer is the metering point read back, the row takes it over
+  const sendGap = (row: Metering, value: Record<string, any>) =>
+    Api.portalService.changeProcessState("SUPPLYGAP",
+      {tenant: row.tenant!, participantId: row.participantId, meteringPoint: row.meteringPoint, value})
+      .then(updated => updateMeter(updated))
+  const gapRow = selectedMeters?.find(m => m.meteringPoint === gapMeter)
 
   const columns: GridColDef<Metering>[] = [
-    { field: 'meteringPoint', headerName: 'Meter-Id', flex: 1.5},
+    { field: 'meteringPoint', headerName: 'Zählpunkt', flex: 1.5},
     { field: 'direction', headerName: 'Richtung', flex: 0.7 },
     { field: 'status', headerName: 'Zustand', flex: 0.7 },
     {
       field: 'processState',
-      headerName: 'Prozess Status',
-      description: 'This column has a value getter and is not sortable.',
+      headerName: 'Prozessstatus',
+      description: 'Nicht sortierbar',
       sortable: false,
       flex: 1,
-      renderCell: (params: GridRenderCellParams<any, string>) => <ProcessStateEditor params={params} updateMeter={onUpdateMeter}/>
+      valueFormatter: params => processStateLabel(params?.value),
+      renderCell: (params: GridRenderCellParams<Metering, string>) => <MeterEditCell params={params} edit="processState"/>
     },
     { field: 'activeSince', headerName: 'Aktiv', flex: 0.5,
       renderCell: (params:GridRenderCellParams<Metering, string>) =>
-        <DateCellEditor params={params} label="Active seit ..." header="Update ACTIVESINCE" proto="ACTIVESINCE" propertyName="activeSince" updateMeter={onUpdateMeter} />,
-      valueFormatter: params =>
-        moment(params?.value).format("DD/MM/YYYY")
+        <MeterEditCell params={params} edit="activeSince"/>,
+      valueFormatter: params => formatDay(params?.value)
     },
     { field: 'inactiveSince', headerName: 'Inaktiv', flex: 0.5,
       renderCell: (params:GridRenderCellParams<Metering, string>) =>
-        <DateCellEditor params={params} label="Inactive seit ..." header="Update INACTIVESINCE" proto="INACTIVESINCE" propertyName="inactiveSince" updateMeter={onUpdateMeter} />,
-      valueFormatter: params =>
-        moment(params?.value).format("DD/MM/YYYY")
+        <MeterEditCell params={params} edit="inactiveSince"/>,
+      valueFormatter: params => formatDay(params?.value)
+    },
+    { field: 'gaps', headerName: 'Lücken', flex: 1.2, sortable: false,
+      valueGetter: params => formatGaps(params.row.gaps),
+      renderCell: (params: GridRenderCellParams<Metering, string>) =>
+        <CellEditElement params={{...params, formattedValue: params.value || "–"}} onStartEdit={() => setGapMeter(params.row.meteringPoint)}/>
     },
   ];
 
@@ -176,11 +111,13 @@ const EegParticipantMeterComponent: FC = () => {
             },
           }}
           pageSizeOptions={[5]}
-          // disableRowSelectionOnClick
           rowHeight={35}
           getRowId={(row) => row.meteringPoint}
         />
-        <CellEditDialog />
+        <MeterEditDialog />
+        <GapDialog row={gapRow} onClose={() => setGapMeter(undefined)}
+                   onChange={(gapFrom, from, to) => sendGap(gapRow!, {gapFrom, from, to})}
+                   onDelete={gapFrom => sendGap(gapRow!, {gapFrom})}/>
       </Box>
     </Box>
   )

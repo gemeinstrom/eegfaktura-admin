@@ -17,15 +17,16 @@ for Austrian renewable energy communities (*Erneuerbare-Energiegemeinschaften*, 
 - **Material-UI (MUI 5)** + MUI X Data Grid
 - **Redux Toolkit** + react-redux
 - **Keycloak / OIDC** (`oidc-client-ts`, `react-oidc-context`)
-- react-hook-form, react-router 6, `xlsx`
+- react-hook-form, react-router 7, `xlsx`
 - Served in production by **Caddy**
 
 ## Structure
 
 - `src/` — `components/`, `pages/`, `services/` (`EegService`, `PortalService`,
   `AuthService`), `redux/`, `routes/`, `model/`
-- Entry point: `src/index.tsx`; runtime Keycloak config is fetched from
-  `public/config/keycloak-config.json`
+- Entry point: `src/index.tsx`; runtime Keycloak config is fetched from `/config/keycloak-config.json` (dev server:
+  `public/config/keycloak-config.json`; container: the template `keycloak-config.json`, rendered by Caddy from
+  `KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_CLIENT_ID`)
 
 ## Build
 
@@ -44,20 +45,26 @@ Dev server:
 npm start          # http://localhost:3000
 ```
 
-`vite.config.ts` (`server.proxy`) proxies `/admin` and `/energystore` to local backend services.
+`vite.config.ts` (`server.proxy`) proxies `/admin`, `/energystore` and `/api` (eegfaktura-backend, port 9080) to local
+backend services.
 
 Docker: the built image serves `build/` via Caddy on port **8080**.
 
 ## Configuration
 
 - `REACT_APP_ADMIN_SERVER_URL` — admin backend base path (default `/admin`)
-- Runtime OIDC config: `public/config/keycloak-config.json` (authority, realm, client)
+- `REACT_APP_API_SERVER_URL` — eegfaktura-backend base path (`/api`); only `/api/bulkchange/…` is used (page
+  „Massenänderung“), and the admin host's ingress exposes only that path to backend
+- `REACT_APP_ENERGY_SERVER_URL` — energystore base path (`/energystore`), used by the raw-data deletion page
+- Runtime OIDC config: `/config/keycloak-config.json` (authority, realm, client; see Structure)
 
 Ports: dev **3000**; container **8080**.
 
 ## Dependencies
 
 - **eegfaktura-admin-backend** — REST API under `/admin`
+- **eegfaktura-backend** — `/api/bulkchange/…` (Massenänderung, realm role `superuser` only); JSON contract in
+  `src/services/__fixtures__/bulkchange/` (copies of backend's `api/testdata/bulkchange`)
 - **Keycloak** — OIDC authentication
 - **SheetJS (`xlsx`) from the vendor CDN, not npm** — SheetJS stopped publishing to npm after 0.18.5, which has known
   vulnerabilities. `package.json` points to `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` (v0.20.3, tagged

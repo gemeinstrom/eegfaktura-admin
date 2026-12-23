@@ -1,4 +1,4 @@
-import {cell, normalizeAllocation, normalizeArea} from "./RegistrationContext";
+import {cell, legalForArea, normalizeAllocation, normalizeArea} from "./RegistrationContext";
 
 describe("Excel member list: area", () => {
   it("accepts the keys in any case", () => {
@@ -31,6 +31,19 @@ describe("Excel member list: area", () => {
     expect(normalizeArea("Peer-to-Peer")).toBe("P2P")
     expect(normalizeArea("Eigenversorger")).toBe("EVA")
     expect(normalizeArea("Bürgergemeinschaften")).toBe("BEG")
+  })
+})
+
+describe("Excel member list: legal form (platform#287)", () => {
+  it("presets Keine for GEA, P2P and EVA", () => {
+    expect(legalForArea("GEA")).toBe("keine")
+    expect(legalForArea("EVA")).toBe("keine")
+    expect(legalForArea("P2P")).toBe("keine")
+  })
+  it("keeps Verein for the other types and an unknown type", () => {
+    for (const area of ["LOCAL", "REGIONAL", "BEG", ""] as const) {
+      expect(legalForArea(area)).toBe("verein")
+    }
   })
 })
 

@@ -1,6 +1,7 @@
 import {AuthService} from "./auth.service";
 import {EegParticipant, Metering} from "../model/eeg.model";
 import {AdminUpdateData} from "../model/admin.model";
+import {APIError} from "./api-error";
 
 const ADMIN_API_SERVER = import.meta.env.REACT_APP_ADMIN_SERVER_URL;
 const ENERGY_SERVER = import.meta.env.REACT_APP_ENERGY_SERVER_URL;
@@ -14,55 +15,40 @@ export class PortalService {
     return this.authService.getToken()
   }
 
-  private getSecureHeaders(tenant: string, token?: string) {
-    return {'Authorization': `Bearer ${token}`, "tenant": tenant}
-  }
-
-  private async withSecureHeaders(headers: Record<string, string>, tenant?: string) {
-    const token = await this.getUser()
-    let secHeaders: Record<string, string> = {'Authorization': `Bearer ${token}`}
-    if (tenant) {
-      secHeaders = {"tenant": tenant, ...secHeaders}
-    }
-    return {...secHeaders, ...headers}
-  }
-
-  private handleErrors(response: Response) {
+  // The error text stays "<status> <statusText>" (the edit dialogs show it); the backend's own
+  // message, when admin-backend forwards one as {"message": ...}, travels along as `detail`.
+  private async handleErrors(response: Response) {
     if (!response.ok) {
-      throw Error(`${response.status} ${response.statusText}`.trim());
+      let detail: string | undefined
+      try {
+        const message = (await response.json())?.message
+        if (typeof message === "string" && message.trim()) detail = message.trim().slice(0, 200)
+      } catch {
+        // no body or not JSON (older admin-backend): the status alone has to do
+      }
+      throw new APIError(response.status, response.status, `${response.status} ${response.statusText}`.trim(), detail);
     }
     return response;
   }
 
-  // async changeProcessState(props: {tenant: string, participantId: string, meteringPoint: string, value: string, activeSince?: moment.Moment, inactiveSince?: moment.Moment}): Promise<Metering> {
-  async changeProcessState(proto: string, props: AdminUpdateData): Promise<Metering> {
+  private async update(path: string, proto: string, props: AdminUpdateData) {
     const token = await this.getUser()
-    const data: Record<string, any> = props;
-    data["updateClass"] = proto;
-
-    return await fetch(`${ADMIN_API_SERVER}/admin/master/update`, {
+    return await fetch(`${ADMIN_API_SERVER}${path}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
-      body: JSON.stringify(data)
+      body: JSON.stringify({...props, updateClass: proto})
     }).then(this.handleErrors).then(res => res.json());
   }
 
-  async changeParticipantState(proto: string, props: AdminUpdateData): Promise<EegParticipant> {
-    const token = await this.getUser()
-    const data: Record<string, any> = props;
-    data["updateClass"] = proto;
+  async changeProcessState(proto: string, props: AdminUpdateData): Promise<Metering> {
+    return this.update("/admin/master/update", proto, props)
+  }
 
-    return await fetch(`${ADMIN_API_SERVER}/admin/master/update/participant`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify(data)
-    }).then(this.handleErrors).then(res => res.json());
+  async changeParticipantState(proto: string, props: AdminUpdateData): Promise<EegParticipant> {
+    return this.update("/admin/master/update/participant", proto, props)
   }
 
   // Ops: delete raw energy data of one metering point in a time range (dryRun previews
